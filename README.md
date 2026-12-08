@@ -20,6 +20,32 @@ If you already have the pinned Texed checkout elsewhere, use `TEXED_SOURCE=/path
 
 Open **http://localhost:3000** and select **Play demo pattern**. Soft Keys and Glass Bell are original, checksum-valid single-voice files in [fixtures/](fixtures/). Use the file input to load a standard voice or bank exported from your librarian. Each listed voice has its own audition button and Strudel name. Stop halts scheduling. Notes already scheduled and reverb finish normally.
 
+## Use it in the existing Strudel REPL
+
+In the [Strudel REPL](https://strudel.cc/), open **Settings → Prebake**, append the following to your existing script, and select **Save**. Use the Web Audio output. The loader takes the REPL's existing audio functions from its evaluation scope, so `s()` uses the sounds registered by the prebake.
+
+```js
+{
+  const base = 'https://cdn.jsdelivr.net/gh/JamesGreenaway/dx7@v0.1.0/';
+  const { createDx7Library } = await import(base + 'public/dx7/index.js');
+  const dx7 = createDx7Library({ registerSound, getSound, getAudioContext, noteToMidi });
+
+  if (!getSound('dx7_soft_keys')) await dx7.load(base + 'fixtures/soft-keys.syx');
+  if (!getSound('dx7_glass_bell')) await dx7.load(base + 'fixtures/glass-bell.syx');
+}
+```
+
+Then evaluate this pattern in the main editor.
+
+```js
+stack(
+  note("c3 eb3 g3 bb3").s("dx7_soft_keys").lpf(1200).room(0.3),
+  note("~ e5 ~ g5").s("dx7_glass_bell").gain(0.35)
+)
+```
+
+For a library of your own, point `dx7.load` at an HTTPS `.syx` URL that allows CORS. Use single quotes for module and patch URLs because Strudel interprets double-quoted strings as mini-notation. Save your prebake and reload the REPL when replacing already registered patches with the same names.
+
 ## Use it in your Strudel host
 
 Deploy `public/dx7/index.js` and `public/dx7/processor.js` together. Pass the same Strudel audio module namespace that runs your patterns into `createDx7Library`. This shares the sound registry and AudioContext. Here is the setup used by the demo, condensed into a callback to call from a user gesture.
@@ -51,7 +77,7 @@ async function start() {
 }
 ```
 
-In an already-initialized host, create the library and call `await dx7.load(...)` before scheduling your patterns. Call `await dx7.prepare()` again after switching to a new AudioContext. The stock hosted REPL has no verified installation path for this package in the prototype.
+In an already-initialized host, create the library and call `await dx7.load(...)` before scheduling your patterns. Call `await dx7.prepare()` again after switching to a new AudioContext. The stock hosted REPL can use the same adapter from its Prebake settings.
 
 ### Voice libraries
 
