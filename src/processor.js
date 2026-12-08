@@ -1,15 +1,25 @@
 import { Part } from '@texed/dx7-engine/part';
 import { N } from '@texed/dx7-engine/synth';
 import { initSynthTables } from '@texed/dx7-engine/synth-unit';
+import { CTRL_OFFSETS } from '@texed/dx7-format/supplement';
 
 initSynthTables(sampleRate);
 
 class Dx7VoiceProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: 'aftertouch', defaultValue: 0, minValue: 0, maxValue: 1 }];
+  }
+
   constructor({ processorOptions }) {
     super();
-    const { voice, pitch, velocity, startFrame, releaseFrame } = processorOptions;
+    const { voice, pitch, velocity, startFrame, releaseFrame, aftertouchPitch } = processorOptions;
     this.part = new Part();
     this.part.loadVoice(voice);
+    if (aftertouchPitch !== undefined) {
+      this.part.setSupplementParam(CTRL_OFFSETS.at, aftertouchPitch);
+      this.part.setSupplementParam(CTRL_OFFSETS.at + 1, 0);
+    }
+    this.pressure = 0;
     this.pitch = pitch;
     this.velocity = velocity;
     this.startFrame = startFrame;
@@ -33,7 +43,7 @@ class Dx7VoiceProcessor extends AudioWorkletProcessor {
     return false;
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, { aftertouch }) {
     const output = outputs[0][0];
     const first = Math.max(0, this.startFrame - currentFrame);
     const endFrame = Math.min(this.stopFrame, this.tailLimit);
@@ -53,6 +63,11 @@ class Dx7VoiceProcessor extends AudioWorkletProcessor {
           this.part.noteOff(this.pitch);
           this.released = true;
         }
+        const pressure = Math.round(aftertouch[aftertouch.length === 1 ? 0 : i] * 127);
+        if (pressure !== this.pressure) {
+          this.part.aftertouch(pressure);
+          this.pressure = pressure;
+        }
         this.part.render(this.block, N);
         this.position = 0;
       }
@@ -64,4 +79,4 @@ class Dx7VoiceProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('dx7-voice', Dx7VoiceProcessor);
+registerProcessor('dx7-performance-voice', Dx7VoiceProcessor);

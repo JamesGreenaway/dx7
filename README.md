@@ -26,7 +26,7 @@ In the [Strudel REPL](https://strudel.cc/), open **Settings → Prebake**, appen
 
 ```js
 {
-  const base = 'https://cdn.jsdelivr.net/gh/JamesGreenaway/dx7@v0.1.0/';
+  const base = 'https://cdn.jsdelivr.net/gh/JamesGreenaway/dx7@v0.2.0/';
   const { createDx7Library } = await import(base + 'public/dx7/index.js');
   const dx7 = createDx7Library({ registerSound, getSound, getAudioContext, noteToMidi });
 
@@ -45,6 +45,30 @@ stack(
 ```
 
 For a library of your own, point `dx7.load` at an HTTPS `.syx` URL that allows CORS. Use single quotes for module and patch URLs because Strudel interprets double-quoted strings as mini-notation. Save your prebake and reload the REPL when replacing already registered patches with the same names.
+
+### Aftertouch on a held note
+
+Use the `v0.2.0` URL above. Add this inside the same Prebake block. The demo voice has nonzero pitch modulation sensitivity so you can hear the pressure change clearly.
+
+```js
+registerControl('dx7aftertouch');
+registerControl('dx7aftertouchend');
+
+if (!getSound('dx7_press_keys')) {
+  await dx7.load(base + 'fixtures/press-keys.syx', { aftertouchPitch: 99 });
+}
+```
+
+Then try this in the main editor.
+
+```js
+note("a4").s("dx7_press_keys")
+  .dx7aftertouch(0)
+  .dx7aftertouchend(1)
+  .gain(0.8)
+```
+
+The two controls set normalized pressure (0–1) at note onset and key-up. When an end value is given, pressure ramps during the held note, then holds through its release. The worklet passes the pressure to Texed as MIDI channel pressure at each 64-frame synthesis block. `aftertouchPitch` is a per-library load option in Texed's 0–99 routing range. It routes pressure to the patch's pitch LFO and clears its pressure-to-amplitude route. A voice with zero pitch modulation sensitivity will have no pitch response. The routing is configured in Prebake and leaves the original SysEx bytes intact.
 
 ## Use it in your Strudel host
 
@@ -91,7 +115,7 @@ In an already-initialized host, create the library and call `await dx7.load(...)
 
 Each scheduled hap gets a dry mono Texed Part rendered by an AudioWorklet. This isolates patch state, per-hap effects and repeated pitches. An absolute onset frame is calculated from the same audio clock used by Strudel. Key-up runs on the next Texed 64-sample block boundary relative to the onset, so internal gate delay is between 0 and 63 samples (at most 1.43 ms at 44.1 kHz). The output continues through the patch release. A 30-second limit after key-up bounds patches with audible final levels, with a short fade at the limit.
 
-Strudel `.velocity()` controls gain through SuperDough as usual. A host that needs DX7 velocity sensitivity can set the event field `dx7velocity` in MIDI units using a Strudel control, with 100 as the default. Patch pitch EG, algorithm, transpose, feedback, key scaling and LFO all come from the voice. MIDI-style bend, sustain, live operator edits and shared LFO state across notes are future work. Full DX7II/TX802 performance files are outside the base DX7 slice.
+Strudel `.velocity()` controls gain through SuperDough as usual. A host that needs DX7 velocity sensitivity can set the event field `dx7velocity` in MIDI units using a Strudel control, with 100 as the default. Patch pitch EG, algorithm, transpose, feedback, key scaling and LFO all come from the voice. MIDI-style bend, sustain, live operator edits and shared LFO state across notes are future work. The aftertouch ramp is the first in-note performance control. Full DX7II/TX802 performance files are outside the base DX7 slice.
 
 The worklet is preloaded once per context. Phase and envelopes are rendered by Texed. Independent per-note Parts allocate more than a shared instrument would, and their patch LFOs run independently. Benchmarking dense arrangements, comparing with an FM-1 and testing Safari/iOS are outstanding.
 
@@ -106,7 +130,7 @@ CHROMIUM=/usr/bin/chromium npm run test:browser
 
 Set `DX7_TEST_URL` if you started the server on a different port. Use an installed Chrome/Chromium executable on your platform for `CHROMIUM`. The browser test runs headless, using Chromium's `--no-sandbox` option for the Cloud runner against the local test page.
 
-The parser tests exercise single and bank import, byte preservation, malformed data, request coalescing and collision handling. The browser test passes actual pattern haps through Strudel's Web Audio output, measures rendered onset and release, compares overlapping repeated notes and stacked independent patches to their isolated renders, and checks LPF, pan, room and pitch at 44.1 and 48 kHz. It also checks live scheduled output and local file selection in the demo. Desktop Chromium 156 passed these checks.
+The parser tests exercise single and bank import, byte preservation, malformed data, request coalescing and collision handling. The browser test passes actual pattern haps through Strudel's Web Audio output, measures rendered onset and release, compares overlapping repeated notes and stacked independent patches to their isolated renders, and checks LPF, pan, room and pitch at 44.1 and 48 kHz. It measures pitch variation due to an aftertouch ramp on a held note. It also checks live scheduled output and local file selection in the demo. Desktop Chromium 156 passed these checks.
 
 ## Files
 

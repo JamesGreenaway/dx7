@@ -37,6 +37,7 @@ try {
       if (!host.getSound(first.s)) {
         await library.load('/fixtures/soft-keys.syx');
         await library.load('/fixtures/glass-bell.syx');
+        await library.load('/fixtures/press-keys.syx', { aftertouchPitch: 99 });
       }
       await schedule(sampleRate);
       return context.startRendering();
@@ -72,6 +73,26 @@ try {
       host.webaudioOutput(hap, start / rate + 0.5 * Number(hap.whole.begin), 2)
     ))))).getChannelData(0);
 
+    host.registerControl('dx7aftertouch');
+    host.registerControl('dx7aftertouchend');
+    const heldNote = host.note('a4').s('dx7_press_keys').dx7aftertouch(0);
+    const held = async (pattern) => {
+      const [hap] = pattern.queryArc(0, 1);
+      return (await render(() => host.webaudioOutput(hap, start / rate, 1.5))).getChannelData(0);
+    };
+    const steady = await held(heldNote);
+    const expressive = await held(heldNote.dx7aftertouchend(1));
+    const periodSpread = (channel, begin, end) => {
+      const periods = [];
+      let previous;
+      for (let i = begin; i < end; i++) {
+        if (channel[i - 1] > 0 || channel[i] <= 0) continue;
+        if (previous !== undefined) periods.push(i - previous);
+        previous = i;
+      }
+      return Math.max(...periods) - Math.min(...periods);
+    };
+
     const rms = (channel, begin, end) => Math.sqrt(
       channel.subarray(begin, end).reduce((sum, value) => sum + value * value, 0) / (end - begin),
     );
@@ -106,6 +127,10 @@ try {
       pitch44k: estimatePitch(alternateRate, 44100),
       haps: haps.length,
       sequence: rms(sequence, start + 200, 28000),
+      pressureOnsetError: difference(start, start + 64, (i) => steady[i] - expressive[i]),
+      steadyPeriodSpread: periodSpread(steady, 22000, 32000),
+      expressivePeriodSpread: periodSpread(expressive, 22000, 32000),
+      pressureHeldRms: rms(expressive, 22000, 32000),
     };
   });
   console.log(JSON.stringify(report, null, 2));
@@ -125,6 +150,10 @@ try {
   }
   assert.equal(report.haps, 7);
   assert.ok(report.sequence > 0.005);
+  assert.equal(report.pressureOnsetError, 0);
+  assert.ok(report.steadyPeriodSpread <= 2);
+  assert.ok(report.expressivePeriodSpread > report.steadyPeriodSpread + 2);
+  assert.ok(report.pressureHeldRms > 0.002);
 
   await page.reload();
   await page.getByRole('button', { name: 'Play demo pattern' }).click();

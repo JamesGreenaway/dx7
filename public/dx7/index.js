@@ -389,7 +389,7 @@ function parseDx7(input) {
 }
 
 // src/index.js
-var processorName = "dx7-voice";
+var processorName = "dx7-performance-voice";
 var workletUrl = new URL("./processor.js", import.meta.url);
 var loadedModules = /* @__PURE__ */ new WeakMap();
 var readyContexts = /* @__PURE__ */ new WeakSet();
@@ -438,7 +438,10 @@ function createDx7Library(host) {
     }
     return fileCache.get(source);
   }
-  async function load(source, { prefix = "dx7", aliases = {} } = {}) {
+  async function load(source, { prefix = "dx7", aliases = {}, aftertouchPitch } = {}) {
+    if (aftertouchPitch !== void 0 && (!Number.isInteger(aftertouchPitch) || aftertouchPitch < 0 || aftertouchPitch > 99)) {
+      throw new RangeError("DX7 aftertouchPitch must be an integer from 0 to 99");
+    }
     const context = host.getAudioContext();
     const [{ patches }] = await Promise.all([read(source), prepare(context)]);
     const namespace = slug(prefix);
@@ -461,15 +464,23 @@ function createDx7Library(host) {
         if (!readyContexts.has(activeContext)) {
           throw new Error("Call and await DX7 prepare() for the active AudioContext before playing");
         }
-        return playVoice(host, activeContext, voice, time, value, onEnded);
+        return playVoice(host, activeContext, voice, aftertouchPitch, time, value, onEnded);
       }, metadata);
       return { key, ...metadata };
     });
   }
   return { load, prepare };
 }
-function playVoice(host, context, voice, time, value, onEnded) {
-  const { duration, freq, note = 60, octave = 0, dx7velocity = 100 } = value;
+function playVoice(host, context, voice, aftertouchPitch, time, value, onEnded) {
+  const {
+    duration,
+    freq,
+    note = 60,
+    octave = 0,
+    dx7velocity = 100,
+    dx7aftertouch = 0,
+    dx7aftertouchend
+  } = value;
   const midi = freq === void 0 ? typeof note === "string" ? host.noteToMidi(note) : note : 69 + 12 * Math.log2(freq / 440);
   const pitch = midi + 12 * octave;
   if (!Number.isFinite(pitch) || pitch < 0 || pitch > 127 || !Number.isFinite(duration) || duration <= 0) return;
@@ -482,12 +493,19 @@ function playVoice(host, context, voice, time, value, onEnded) {
     outputChannelCount: [1],
     processorOptions: {
       voice,
+      aftertouchPitch,
       pitch,
       velocity: Math.min(127, Math.max(1, Math.round(dx7velocity))),
       startFrame,
       releaseFrame: Math.max(startFrame + 1, toFrame(time + duration))
     }
   });
+  const pressure = node.parameters.get("aftertouch");
+  const clampPressure = (amount) => Math.min(1, Math.max(0, amount));
+  pressure.setValueAtTime(Number.isFinite(dx7aftertouch) ? clampPressure(dx7aftertouch) : 0, time);
+  if (Number.isFinite(dx7aftertouchend)) {
+    pressure.linearRampToValueAtTime(clampPressure(dx7aftertouchend), time + duration);
+  }
   const handle = {
     node,
     stop(endTime) {

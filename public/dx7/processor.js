@@ -3742,14 +3742,32 @@ function initSynthTables(sampleRate3) {
   Porta.initSr(sampleRate3);
 }
 
+// ../../tmp/dx7-texed/texed-ts/packages/dx7-format/src/supplement.ts
+var CTRL_OFFSETS = {
+  wheel: 9,
+  foot: 12,
+  breath: 16,
+  at: 20,
+  foot2: 26,
+  midiCtrl: 30
+};
+
 // src/processor.js
 initSynthTables(sampleRate);
 var Dx7VoiceProcessor = class extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: "aftertouch", defaultValue: 0, minValue: 0, maxValue: 1 }];
+  }
   constructor({ processorOptions }) {
     super();
-    const { voice, pitch, velocity, startFrame, releaseFrame } = processorOptions;
+    const { voice, pitch, velocity, startFrame, releaseFrame, aftertouchPitch } = processorOptions;
     this.part = new Part();
     this.part.loadVoice(voice);
+    if (aftertouchPitch !== void 0) {
+      this.part.setSupplementParam(CTRL_OFFSETS.at, aftertouchPitch);
+      this.part.setSupplementParam(CTRL_OFFSETS.at + 1, 0);
+    }
+    this.pressure = 0;
     this.pitch = pitch;
     this.velocity = velocity;
     this.startFrame = startFrame;
@@ -3770,7 +3788,7 @@ var Dx7VoiceProcessor = class extends AudioWorkletProcessor {
     this.port.close();
     return false;
   }
-  process(_inputs, outputs) {
+  process(_inputs, outputs, { aftertouch }) {
     const output = outputs[0][0];
     const first = Math.max(0, this.startFrame - currentFrame);
     const endFrame = Math.min(this.stopFrame, this.tailLimit);
@@ -3788,6 +3806,11 @@ var Dx7VoiceProcessor = class extends AudioWorkletProcessor {
           this.part.noteOff(this.pitch);
           this.released = true;
         }
+        const pressure = Math.round(aftertouch[aftertouch.length === 1 ? 0 : i] * 127);
+        if (pressure !== this.pressure) {
+          this.part.aftertouch(pressure);
+          this.pressure = pressure;
+        }
         this.part.render(this.block, N);
         this.position = 0;
       }
@@ -3797,4 +3820,4 @@ var Dx7VoiceProcessor = class extends AudioWorkletProcessor {
     return true;
   }
 };
-registerProcessor("dx7-voice", Dx7VoiceProcessor);
+registerProcessor("dx7-performance-voice", Dx7VoiceProcessor);
